@@ -1,0 +1,16 @@
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.venv
+.env
+mlruns/
+.pytest_cache/
+.ruff_cache/
+*.db
+.idea
+.dockerignore
+.python-version
+
