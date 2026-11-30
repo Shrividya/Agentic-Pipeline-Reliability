@@ -1,0 +1,12 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv --python 3.11 && uv pip install -e ".[dev]"
+      - run: .venv/bin/ruff check src dags tests evals
+      - run: PYTHONPATH=src .venv/bin/python -m pytest -q
+      - run: PYTHONPATH=src .venv/bin/python evals/run_eval.py --backend offline --min-score 1.0   # no API spend
