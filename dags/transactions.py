@@ -12,13 +12,13 @@ from apr.core.values import FAULTS
 
 DATA_DIR = Path(os.environ.get("APR_DATA_DIR", "/opt/airflow/data"))
 
-@dag(dag_id="transactions_pipeline",
+@dag(dag_id="transactions",
      schedule=None,
      catchup=False,
      params={"fault": Param("schema_drift", enum=FAULTS),"rows": Param(100,type="integer")},
      tags= ["pos", "transactions"],
      )
-def transactions_pipeline():
+def transactions():
     @task
     def ingest_and_check(params=None, run_id=None) -> dict:
         raw = generate_batch(params["fault"], params["rows"])
@@ -41,7 +41,7 @@ def transactions_pipeline():
     config_payload = build_config_payload(res)
     trigger_sh = TriggerDagRunOperator(
         task_id = "trigger_triage",
-        trigger_dag_id = "incident_trigger",
+        trigger_dag_id = "incident_triage",
         conf=config_payload,
         wait_for_completion=False,
     )
@@ -53,4 +53,4 @@ def transactions_pipeline():
 
     has_violations(res) >> config_payload >> trigger_sh >> fail_if_contract_violated(res)
 
-transactions_pipeline()
+transactions()

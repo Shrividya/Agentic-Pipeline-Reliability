@@ -1,0 +1,24 @@
+# Calico GlobalNetworkPolicy: an explicit deny that outranks every namespaced allow rule.
+# Calico evaluates policies by `order` (lower first); Kubernetes NetworkPolicies sit at order 1000.
+# Even if someone later adds an over-broad allow in apr-agents, agent pods still cannot reach the cloud
+# instance-metadata service (credential theft path) or other link-local addresses.
+# Requires Calico (projectcalico.org/v3 API); install with `make cluster`.
+apiVersion: projectcalico.org/v3
+kind: GlobalNetworkPolicy
+metadata:
+  name: apr-agents-deny-metadata
+spec:
+  order: 10
+  selector: projectcalico.org/namespace == 'apr-agents'
+  types: [Egress]
+  egress:
+    # One rule per IP family: Calico rejects rules that mix IPv4 and IPv6 CIDRs.
+    - action: Deny
+      destination:
+        nets: [169.254.0.0/16]
+    - action: Deny
+      destination:
+        nets: ["fd00:ec2::254/128"]
+    # No trailing `Pass`: in Calico it skips the rest of the tier, which includes the Kubernetes
+    # NetworkPolicies (default-deny and the allows) and would let everything else through.
+    # Unmatched traffic simply continues to the next policy.

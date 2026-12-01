@@ -1,0 +1,22 @@
+# Allows HTTPS to the Claude API, and only for pods labelled apr.io/egress-llm=true. The DAG sets that
+# label only when APR_BACKEND=anthropic, so offline-backend pods get no external egress at all.
+#
+# CIDRs are Anthropic's published INBOUND addresses (where API requests are received), from
+# https://docs.claude.com/en/api/ip-addresses. Do not add the "outbound" or "phased out" ranges on that
+# page. Anthropic says the addresses will not change without notice; re-check the page periodically.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-claude-api
+  namespace: apr-agents
+spec:
+  podSelector:
+    matchLabels: {apr.io/egress-llm: "true"}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 160.79.104.0/23}
+        - ipBlock: {cidr: 153.61.224.0/22}
+        - ipBlock: {cidr: "2607:6bc0::/48"}
+      ports:
+        - {protocol: TCP, port: 443}

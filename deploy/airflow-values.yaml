@@ -1,0 +1,33 @@
+# Helm values for the official apache-airflow chart on kind.
+# LocalExecutor: the DAGs pass the raw batch through a local path; agent pods are launched via KPO.
+executor: LocalExecutor
+defaultAirflowRepository: apr-airflow
+defaultAirflowTag: dev
+images:
+  airflow: {pullPolicy: IfNotPresent}
+# Chart 1.22.0 defaults to Airflow 3.2.2; the image below is 3.4.0, so the version is set explicitly.
+airflowVersion: "3.4.0"
+webserver: {enabled: false}
+apiServer:
+  service: {type: NodePort, ports: [{name: api-server, port: 8080, nodePort: 30080}]}
+env:
+  - {name: AIRFLOW__CORE__LOAD_EXAMPLES, value: "False"}
+  - {name: APR_NAMESPACE, value: apr-agents}
+  - {name: APR_AGENT_IMAGE, value: "apr-agent:dev"}
+  - {name: APR_BACKEND, value: anthropic}         # takes the value "offline" for rule based stand in
+  - {name: APR_RULES_FIRST, value: "0"}            # "0" sends every incident to the model; "1" tries rules first
+  - {name: APR_DATA_DIR, value: /opt/airflow/data}
+  - {name: APR_AIRFLOW_URL, value: "http://localhost:8080"}   # base URL used in Slack approval links
+# Telemetry to Databricks: values come from a Secret
+# `extraEnv` lets Airflow start without the secrets
+extraEnv: |
+  - name: DATABRICKS_HOST
+    valueFrom: {secretKeyRef: {name: apr-databricks, key: host, optional: true}}
+  - name: DATABRICKS_TOKEN
+    valueFrom: {secretKeyRef: {name: apr-databricks, key: token, optional: true}}
+  - name: APR_SLACK_WEBHOOK_URL
+    valueFrom: {secretKeyRef: {name: apr-slack, key: webhook_url, optional: true}}
+scheduler:
+  serviceAccount: {create: false, name: airflow-launcher}
+triggerer: {enabled: true}
+dags: {persistence: {enabled: false}}
