@@ -1,0 +1,10 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: apr
+networking:
+  disableDefaultCNI: true       # kindnet does not enforce NetworkPolicy; Calico is installed instead
+  podSubnet: 192.168.0.0/16     # must match deploy/calico-installation.yaml
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - {containerPort: 30080, hostPort: 8080}   # Airflow UI via NodePort
