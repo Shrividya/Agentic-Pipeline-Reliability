@@ -1,8 +1,7 @@
 
 """Read-only SQL execution over an in-memory SQLite copy of the (redacted) batch.
 
-The sqlite3 authorizer denies everything except SELECT/READ/safe functions, so even a
-hostile model-written statement cannot write, attach, pragma, or load extensions.
+The sqlite3 authorizer allows reads only, so a statement cannot write, attach, run pragmas or load extensions.
 """
 
 from __future__ import annotations

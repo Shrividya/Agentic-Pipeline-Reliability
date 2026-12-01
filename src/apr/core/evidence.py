@@ -1,7 +1,4 @@
-"""Evidence building: PII redaction, size caps, and a fail-closed backstop scan.
-
-Runs in Airflow BEFORE anything reaches the agent pod, the LLM, Variables or MLflow.
-"""
+"""Evidence building: PII redaction, size caps and a final leak scan. Runs before anything reaches the agent."""
 
 from __future__ import annotations
 
@@ -45,12 +42,12 @@ def redact_rows(rows: list[Row], contract: Contract, key: bytes, strict: bool = 
         for col, val in r.items():
             spec = contract.spec(col)
             if spec and spec.pii == "sensitive":
-                continue  # dropped entirely
+                continue
             if isinstance(val, str):
                 if spec and spec.pii == "direct":
                     val = pseudonym(val, col, key)
                 elif spec is None and strict:
-                    val = pseudonym(val, "str", key)  # untagged + unknown: fail closed
+                    val = pseudonym(val, "str", key)  # unknown column: pseudonymize
                 else:
                     val = scrub_text(val, key, phones=not (spec and spec.type == "timestamp"))
             new[col] = val
@@ -63,10 +60,9 @@ IMPLICATED_PER_VIOLATION = 20
 
 def select_sample(rows: list[Row], contract: Contract, violations: list[Violation],
                   cap: int = MAX_SAMPLE_ROWS) -> list[Row]:
-    """Rows to show the agent: those implicated in the violations first, then the head of the batch.
+    """Rows implicated in the violations first, then the head of the batch, in original order.
 
-    A plain head-of-batch sample can miss the problem entirely (e.g. replayed duplicates appended at the
-    end), which leaves the agent unable to diagnose it. Original row order is preserved.
+    Head-only sampling misses problems such as duplicates appended at the end.
     """
     chosen: set[int] = set()
     for v in violations:
@@ -109,7 +105,7 @@ def build_evidence(
         incident_id=incident_id,
         contract=contract,
         violations=violations,
-        observed_columns=observed_columns(rows),
+        observed_columns=observed,
         withheld_columns=[c.name for c in contract.columns if c.pii == "sensitive" and c.name in observed],
         row_count=len(rows),
         sample_rows=sample,

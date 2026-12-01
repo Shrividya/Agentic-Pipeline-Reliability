@@ -1,4 +1,4 @@
-"""Rules-first classifier: resolves obvious failures with ZERO LLM calls (cost control)."""
+"""Rule-based classifier for common faults. No LLM call."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Shared pydantic models for contracts, incidents, agent reports and decisions."""
+"""Pydantic models shared across the pipeline."""
 
 from __future__ import annotations
 
@@ -48,13 +48,13 @@ class Violation(BaseModel):
 
 
 class Evidence(BaseModel):
-    """Redacted, size-capped bundle. This is the ONLY data the agent pod/LLM ever sees."""
+    """Redacted, size-capped bundle. The only data the agent and the LLM see."""
 
     incident_id: str
     contract: Contract
     violations: list[Violation]
     observed_columns: list[str]
-   # Columns removed from the sample for privacy. They exist in the real batch; their values are never shown.
+    # Columns dropped from the sample for privacy. They exist in the real batch.
     withheld_columns: list[str] = Field(default_factory=list)
     row_count: int
     sample_rows: list[Row]
@@ -68,7 +68,7 @@ class Evidence(BaseModel):
 
 
 class AgentReport(BaseModel):
-    """What the agent submits. Every field is a *claim*; code re-verifies."""
+    """What the agent submits. Treated as a claim and re-verified."""
 
     root_cause: str
     fix_sql: str | None = None

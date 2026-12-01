@@ -1,5 +1,4 @@
-# Zero-trust baseline for the agent namespace: deny all traffic, then allow only cluster DNS.
-# Standard Kubernetes NetworkPolicy; enforced by Calico.
+# Deny all traffic in the agent namespace, then allow DNS only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

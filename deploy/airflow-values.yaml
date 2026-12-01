@@ -14,12 +14,11 @@ env:
   - {name: AIRFLOW__CORE__LOAD_EXAMPLES, value: "False"}
   - {name: APR_NAMESPACE, value: apr-agents}
   - {name: APR_AGENT_IMAGE, value: "apr-agent:dev"}
-  - {name: APR_BACKEND, value: anthropic}         # takes the value "offline" for rule based stand in
+  - {name: APR_BACKEND, value: anthropic}         # or "offline"
   - {name: APR_RULES_FIRST, value: "0"}            # "0" sends every incident to the model; "1" tries rules first
   - {name: APR_DATA_DIR, value: /opt/airflow/data}
   - {name: APR_AIRFLOW_URL, value: "http://localhost:8080"}   # base URL used in Slack approval links
-# Telemetry to Databricks: values come from a Secret
-# `extraEnv` lets Airflow start without the secrets
+# Optional secrets: Airflow starts without them.
 extraEnv: |
   - name: DATABRICKS_HOST
     valueFrom: {secretKeyRef: {name: apr-databricks, key: host, optional: true}}

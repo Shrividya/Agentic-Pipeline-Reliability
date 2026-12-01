@@ -1,7 +1,6 @@
-# Calico GlobalNetworkPolicy: an explicit deny that outranks every namespaced allow rule.
+# Calico GlobalNetworkPolicy: an explicit deny that outranks namespaced allow rules.
 # Calico evaluates policies by `order` (lower first); Kubernetes NetworkPolicies sit at order 1000.
-# Even if someone later adds an over-broad allow in apr-agents, agent pods still cannot reach the cloud
-# instance-metadata service (credential theft path) or other link-local addresses.
+# Blocks the cloud metadata service and other link-local addresses even if a broader allow is added later.
 # Requires Calico (projectcalico.org/v3 API); install with `make cluster`.
 apiVersion: projectcalico.org/v3
 kind: GlobalNetworkPolicy

@@ -15,7 +15,7 @@ from .values import (
     TRANSACTION_TYPES,
 )
 
-__all__ = ["FAULTS", "TRANSACTIONS_CONTRACT", "ORDERS_CONTRACT", "generate_batch"]
+__all__ = ["FAULTS", "TRANSACTIONS_CONTRACT", "generate_batch"]
 
 TRANSACTIONS_CONTRACT = Contract(
     name="transactions",
@@ -29,13 +29,13 @@ TRANSACTIONS_CONTRACT = Contract(
         ColumnSpec(name="payment_method", type="str"),
         ColumnSpec(name="card_brand", type="str"),
         ColumnSpec(name="pos_entry_mode", type="str"),
-        ColumnSpec(name="card_present", type="bool"),
+        ColumnSpec(name="card_present", type="bool", pii="sensitive"),
         ColumnSpec(name="cvm_method", type="str"),
-        ColumnSpec(name="auth_code", type="str"),
+        ColumnSpec(name="auth_code", type="str", pii="sensitive"),
         ColumnSpec(name="response_code", type="str"),
-        ColumnSpec(name="merchant_id", type="str"),
-        ColumnSpec(name="terminal_id", type="str"),
-        ColumnSpec(name="store_location", type="str"),
+        ColumnSpec(name="merchant_id", type="str", pii="sensitive"),
+        ColumnSpec(name="terminal_id", type="str", pii="sensitive"),
+        ColumnSpec(name="store_location", type="str", pii="sensitive"),
     ],
 )
 

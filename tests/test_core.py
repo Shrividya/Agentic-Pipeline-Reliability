@@ -8,7 +8,7 @@ from apr.core.contract import check_batch
 from apr.core.evidence import PiiLeak, backstop_scan, build_evidence
 from apr.core.policy import decide
 from apr.core.sqlsandbox import SqlError, run_select
-from apr.core.synthetic import FAULTS, ORDERS_CONTRACT, generate_batch
+from apr.core.synthetic import FAULTS, TRANSACTIONS_CONTRACT, generate_batch
 from apr.core.verify import verify_fix
 
 KEY = b"test-key"
@@ -23,12 +23,12 @@ EXPECT = {  # fault -> expected action under the offline backend
 
 def _incident(fault):
     rows = generate_batch(fault)
-    viol = check_batch(rows, ORDERS_CONTRACT)
-    return rows, viol, build_evidence("inc-1", rows, ORDERS_CONTRACT, viol, KEY)
+    viol = check_batch(rows, TRANSACTIONS_CONTRACT)
+    return rows, viol, build_evidence("inc-1", rows, TRANSACTIONS_CONTRACT, viol, KEY)
 
 
 def test_healthy_has_no_violations():
-    assert check_batch(generate_batch("healthy"), ORDERS_CONTRACT) == []
+    assert check_batch(generate_batch("healthy"), TRANSACTIONS_CONTRACT) == []
 
 
 @pytest.mark.parametrize("fault", [f for f in FAULTS if f != "healthy"])
@@ -38,17 +38,17 @@ def test_faults_detected_and_decided(fault):
     report, stats = run_agent(ev, AgentConfig(backend="offline"))
     assert stats.cost_usd == 0 and not stats.used_llm
     # Gate verifies against FULL rows, not agent claims.
-    v = verify_fix(rows, report.fix_sql, ORDERS_CONTRACT)
+    v = verify_fix(rows, report.fix_sql, TRANSACTIONS_CONTRACT)
     assert decide(report, v).action == EXPECT[fault]
 
 
 def test_raw_pii_never_in_evidence():
     rows, _, ev = _incident("schema_drift")
+    assert set(ev.withheld_columns) == {"auth_code", "card_present", "merchant_id", "terminal_id", "store_location"}
     payload = ev.model_dump_json()
-    assert "@example.com" not in payload
-    assert "Test St" not in payload  # sensitive column dropped
-    assert "<customer_email:" in payload
-    assert rows[0]["customer_email"] not in payload
+    assert all(c not in r for r in ev.sample_rows for c in ev.withheld_columns)  # dropped entirely
+    for col in ("auth_code", "merchant_id", "terminal_id", "store_location"):
+        assert not any(str(r[col]) in payload for r in rows[:50] if col in r), col  # raw values never leak
 
 
 def test_backstop_blocks_leak():
@@ -71,30 +71,44 @@ def test_agent_never_trusted_unverified_fix():
 
     rows = generate_batch("null_spike")
     bad = AgentReport(root_cause="x", fix_sql='SELECT * FROM batch', confidence=1.0)
-    v = verify_fix(rows, bad.fix_sql, ORDERS_CONTRACT)
+    v = verify_fix(rows, bad.fix_sql, TRANSACTIONS_CONTRACT)
     assert decide(bad, v).action == "escalate"
 
 
 def test_budget_exceeded_forces_escalation():
     rows, _, ev = _incident("schema_drift")
     report, _ = run_agent(ev, AgentConfig())
-    v = verify_fix(rows, report.fix_sql, ORDERS_CONTRACT)
+    v = verify_fix(rows, report.fix_sql, TRANSACTIONS_CONTRACT)
     assert decide(report, v, budget_exceeded=True).action == "escalate"
 
 
 def test_timestamps_survive_redaction_but_phone_numbers_in_free_text_do_not():
     rows, _, ev = _incident("schema_drift")
-    assert ev.sample_rows[0]["created_at"] == rows[0]["created_at"]  # dates are not phone numbers
+    assert ev.sample_rows[0]["timestamp"] == rows[0]["timestamp"]  # dates are not phone numbers
     from apr.core.evidence import scrub_text
 
     assert "<phone:" in scrub_text("call 415-555-0134 now", KEY)
 
 
 def test_sample_includes_the_rows_that_caused_the_violation():
-    """Replayed duplicates sit at the END of the batch; a head-of-batch sample would never show them."""
+    """Duplicates sit at the end of the batch and must still appear in the sample."""
     rows, _, ev = _incident("duplicate_keys")
-    ids = [r["order_id"] for r in ev.sample_rows]
+    ids = [r["transaction_id"] for r in ev.sample_rows]
     assert len(ev.sample_rows) <= 50 and len(ids) != len(set(ids))  # duplicates are visible
 
-    _, _, nulls = _incident("null_spike")
-    assert any(r["customer_id"] is None for r in nulls.sample_rows)
+    # merchant_id is sensitive, so a null spike on it is reported without exposing the column at all.
+    _, viol, nulls = _incident("null_spike")
+    assert any(v.kind == "null_spike" and v.column == "merchant_id" for v in nulls.violations)
+    assert all("merchant_id" not in r for r in nulls.sample_rows)
+
+
+def test_card_present_must_be_a_real_bool_but_a_sqlite_fix_may_return_0_1():
+    rows = generate_batch("healthy", 5)
+    assert all(isinstance(r["card_present"], bool) for r in rows)
+    rows[0]["card_present"] = 1  # upstream sent an int: that is a violation in raw data
+    assert any(v.kind == "type_mismatch" and v.column == "card_present"
+               for v in check_batch(rows, TRANSACTIONS_CONTRACT))
+    # a fix that passes the column through returns SQLite's 0/1 and must still verify
+    healthy = generate_batch("healthy", 5)
+    cols = ", ".join(f'"{c}"' for c in TRANSACTIONS_CONTRACT.column_names)
+    assert verify_fix(healthy, f"SELECT {cols} FROM batch", TRANSACTIONS_CONTRACT).passed

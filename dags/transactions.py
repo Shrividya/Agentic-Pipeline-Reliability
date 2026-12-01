@@ -1,13 +1,16 @@
 from __future__ import annotations
-from pathlib import Path
+
+import json
 import os
+from pathlib import Path
+
 from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
-from airflow.sdk import dag, Param, task, Variable, chain
+from airflow.sdk import Param, Variable, dag, task
 from airflow.sdk.exceptions import AirflowFailException
 
 from apr.core.contract import check_batch
-from apr.core.sqlsandbox import run_select
-from apr.core.synthetic import generate_batch, TRANSACTIONS_CONTRACT
+from apr.core.sqlsandbox import SqlError, run_select
+from apr.core.synthetic import TRANSACTIONS_CONTRACT, generate_batch
 from apr.core.values import FAULTS
 
 DATA_DIR = Path(os.environ.get("APR_DATA_DIR", "/opt/airflow/data"))
@@ -23,11 +26,23 @@ def transactions():
     def ingest_and_check(params=None, run_id=None) -> dict:
         raw = generate_batch(params["fault"], params["rows"])
         fix = Variable.get("apr_pos_transformations", default=None)
-        rows = run_select(raw,fix) if fix else raw
-        violations = check_batch(rows, TRANSACTIONS_CONTRACT)
+        violations = check_batch(raw, TRANSACTIONS_CONTRACT)
+        healed = False
+        if violations and fix:
+            # Apply the stored fix only to a batch that is actually broken, and keep the result only if
+            # it passes the contract. A healthy batch is never rewritten and a stale fix cannot mask
+            # or cause new breakage.
+            try:
+                candidate = run_select(raw, fix)
+            except SqlError:
+                candidate = None
+            if candidate is not None and not check_batch(candidate, TRANSACTIONS_CONTRACT):
+                violations, healed = [], True
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        raw_path= DATA_DIR/f"{run_id}.json"
-        return {"ok": not violations,"incident_id": run_id, "batch_path": str(raw_path), "violations":[v.model_dump() for v in violations], "healed": bool(fix)}
+        raw_path = DATA_DIR / f"{run_id}.json"
+        raw_path.write_text(json.dumps(raw))  # the triage DAG re-reads the batch from here
+        return {"ok": not violations, "incident_id": run_id, "batch_path": str(raw_path),
+                "violations": [v.model_dump() for v in violations], "healed": healed}
 
     @task.short_circuit
     def has_violations(results: dict) -> bool:

@@ -38,7 +38,7 @@ cluster:  # kind without its default CNI, then Calico Open Source so NetworkPoli
 	$(K) wait --for=condition=Available tigerastatus/calico tigerastatus/apiserver --timeout=600s
 	$(K) wait --for=condition=Ready nodes --all --timeout=300s
 
-verify-egress:  # proves the egress policies block what they should and allow what they should
+verify-egress:  # check the egress policies
 	CTX=$(CTX) bash scripts/verify_egress.sh
 
 images:
