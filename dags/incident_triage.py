@@ -20,16 +20,16 @@ from airflow.providers.standard.operators.hitl import ApprovalOperator
 from airflow.sdk import Variable, dag, task
 from kubernetes.client import models as k8s
 
-from apr import cache as fix_cache
-from apr.agent.config import AgentConfig
-from apr.budget import BudgetLedger
-from apr.core.contract import check_batch
-from apr.core.evidence import build_evidence
-from apr.core.policy import decide
-from apr.core.schemas import AgentReport
-from apr.core.synthetic import TRANSACTIONS_CONTRACT
-from apr.core.verify import verify_fix
-from apr.notify import NotificationError, notify_approval, notify_escalation
+from src.apr import cache as fix_cache
+from src.apr.agent.config import AgentConfig
+from src.apr.budget import BudgetLedger
+from src.apr.core.contract import check_batch
+from src.apr.core.evidence import build_evidence
+from src.apr.core.policy import decide
+from src.apr.core.schemas import AgentReport
+from src.apr.core.synthetic import TRANSACTIONS_CONTRACT
+from src.apr.core.verify import verify_fix
+from src.apr.notify import NotificationError, notify_approval, notify_escalation
 
 # The XCom sidecar Airflow injects has no securityContext, so the `restricted` Pod Security Standard
 # rejects the pod. Give it the same restricted context as the agent container instead of weakening
@@ -142,7 +142,7 @@ def incident_triage():
         decision = decide(report, verification, budget_exceeded=c["over_budget"])
         if verification.passed and not c["cached"]:
             Variable.set(f"apr_cache_{c['fingerprint']}", fix_cache.dump(report.model_dump()))
-        from apr.observability import log_incident
+        from src.apr.observability import log_incident
 
         ev = json.loads(c["evidence"])
         log_incident(ev["incident_id"], c["fingerprint"], report.model_dump(), stats,

@@ -38,11 +38,14 @@ def transactions():
                 candidate = None
             if candidate is not None and not check_batch(candidate, TRANSACTIONS_CONTRACT):
                 violations, healed = [], True
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        raw_path = DATA_DIR / f"{run_id}.json"
-        raw_path.write_text(json.dumps(raw))  # the triage DAG re-reads the batch from here
-        return {"ok": not violations, "incident_id": run_id, "batch_path": str(raw_path),
+        if violations:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            raw_path = DATA_DIR / f"{run_id}.json"
+            raw_path.write_text(json.dumps(raw))  # the triage DAG re-reads the batch from here
+            return {"ok": not violations, "incident_id": run_id, "batch_path": str(raw_path),
                 "violations": [v.model_dump() for v in violations], "healed": healed}
+        else:
+            return {"ok": True, "incident_id": run_id,"healed": healed}
 
     @task.short_circuit
     def has_violations(results: dict) -> bool:

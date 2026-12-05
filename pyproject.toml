@@ -4,7 +4,12 @@ version = "0.1.0"
 description = "Agentic Pipeline Reliability: sandboxed LLM agents on Kubernetes, orchestrated by Airflow 3, observed with MLflow on Databricks."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["pydantic>=2.6"]
+dependencies = [
+    "anthropic>=2.17.0",
+    "apache-airflow>=3.4.0",
+    "pydantic>=2.6",
+    "kubernetes>=30",
+]
 
 [project.optional-dependencies]
 mlflow = ["mlflow-skinny[databricks]>=3.1"]
