@@ -100,3 +100,22 @@ def test_approval_delivery_failure_raises():
     with pytest.raises(NotificationError):
         notify_approval("inc-1", "medium", "r", "c", "SELECT 1", "http://x", KEY, webhook_url=URL,
                         opener=opener_returning(FakeResponse(500, "oops")))
+
+
+def test_task_failure_payload_scrubs_and_sends():
+    from apr.notify import notify_task_failure
+    sent = []
+
+    class R:
+        status = 200
+        def read(self): return b"ok"
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def opener(req, timeout):
+        sent.append(json.loads(req.data))
+        return R()
+
+    assert notify_task_failure("d", "gate", "r1", "boom for bob@example.com", b"k" * 32, webhook_url=URL, opener=opener)
+    text = json.dumps(sent[0])
+    assert "gate" in text and "bob@example.com" not in text

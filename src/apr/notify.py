@@ -99,3 +99,31 @@ def notify_approval(incident_id: str, risk: str, reason: str, root_cause: str, f
                     opener: Callable = urllib.request.urlopen) -> bool:
     return _deliver(format_approval(incident_id, risk, reason, root_cause, fix_sql, review_url, key),
                     "approval request", incident_id, webhook_url, opener)
+
+
+def format_task_failure(dag_id: str, task_id: str, run_id: str, error: str, key: bytes, log_url: str = "") -> dict:
+    def clean(text: str) -> str:
+        return scrub_text(text, key)[:MAX_FIELD]
+
+    elements = [{"type": "mrkdwn", "text": "The pipeline crashed before it could decide. Nothing was applied."}]
+    if log_url:
+        elements.append({"type": "mrkdwn", "text": f"<{log_url}|Task logs>"})
+    return {
+        "text": f":x: {clean(dag_id)}.{clean(task_id)} failed",
+        "blocks": [
+            {"type": "header", "text": {"type": "plain_text", "text": "Pipeline task failed"}},
+            {"type": "section", "fields": [
+                {"type": "mrkdwn", "text": f"*DAG*\n{clean(dag_id)}"},
+                {"type": "mrkdwn", "text": f"*Task*\n{clean(task_id)}"},
+                {"type": "mrkdwn", "text": f"*Run*\n{clean(run_id)}"},
+                {"type": "mrkdwn", "text": f"*Error*\n{clean(error)}"},
+            ]},
+            {"type": "context", "elements": elements},
+        ],
+    }
+
+
+def notify_task_failure(dag_id: str, task_id: str, run_id: str, error: str, key: bytes, log_url: str = "",
+                        webhook_url: str | None = None, opener: Callable = urllib.request.urlopen) -> bool:
+    return _deliver(format_task_failure(dag_id, task_id, run_id, error, key, log_url), "task failure",
+                    f"{dag_id}/{task_id}", webhook_url, opener)

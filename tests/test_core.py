@@ -112,3 +112,45 @@ def test_card_present_must_be_a_real_bool_but_a_sqlite_fix_may_return_0_1():
     healthy = generate_batch("healthy", 5)
     cols = ", ".join(f'"{c}"' for c in TRANSACTIONS_CONTRACT.column_names)
     assert verify_fix(healthy, f"SELECT {cols} FROM batch", TRANSACTIONS_CONTRACT).passed
+
+
+def _select(overrides: dict[str, str]) -> str:
+    cols = ", ".join(f'{overrides[c]} AS "{c}"' if c in overrides else f'"{c}"'
+                     for c in TRANSACTIONS_CONTRACT.column_names)
+    return f"SELECT {cols} FROM batch"
+
+
+def test_fix_that_overwrites_values_is_not_auto_applied():
+    """Row count and contract both pass, but the amounts are replaced by a constant."""
+    from apr.core.schemas import AgentReport
+
+    rows = generate_batch("type_drift")
+    sql = _select({"total_amount": "0.0"})
+    v = verify_fix(rows, sql, TRANSACTIONS_CONTRACT)
+    assert v.passed and v.rows_out == v.rows_in and v.altered_columns == ["total_amount"]
+    d = decide(AgentReport(root_cause="x", fix_sql=sql, confidence=0.99), v)
+    assert d.action == "require_approval" and "total_amount" in d.reason
+
+
+def test_swapping_or_reordering_counts_as_altered_but_casts_and_renames_do_not():
+    rows = generate_batch("healthy")
+    swapped = verify_fix(rows, _select({"status": '"transaction_type"'}), TRANSACTIONS_CONTRACT)
+    assert swapped.altered_columns == ["status"]
+    reordered = verify_fix(rows, _select({}) + " ORDER BY total_amount", TRANSACTIONS_CONTRACT)
+    assert "transaction_id" in reordered.altered_columns
+    # the rule-based fixes for rename and currency text keep every value
+    for fault in ("schema_drift", "type_drift"):
+        r, _, ev = _incident(fault)
+        report, _ = run_agent(ev, AgentConfig())
+        assert verify_fix(r, report.fix_sql, TRANSACTIONS_CONTRACT).altered_columns == []
+
+
+def test_runaway_sql_is_stopped():
+    rows = generate_batch("healthy", 5)
+    with pytest.raises(SqlError, match="time limit"):
+        run_select(rows, "WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM r) SELECT count(*) FROM r",
+                   timeout_s=0.5)
+    with pytest.raises(SqlError, match="too big"):
+        run_select(rows, "SELECT zeroblob(100000000)")
+    with pytest.raises(SqlError):
+        run_select(rows, None)  # type: ignore[arg-type]

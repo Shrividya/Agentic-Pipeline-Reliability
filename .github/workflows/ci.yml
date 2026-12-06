@@ -6,7 +6,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv venv --python 3.11 && uv pip install -e ".[dev]"
-      - run: .venv/bin/ruff check src dags tests evals
-      - run: PYTHONPATH=src .venv/bin/python -m pytest -q
-      - run: PYTHONPATH=src .venv/bin/python evals/run_eval.py --backend offline --min-score 1.0   # no API spend
+      # Same install as local dev: Airflow and its providers under the Airflow constraints, so the
+      # DAG import test (tests/test_dags.py) runs instead of being skipped.
+      - run: make dev
+      - run: make lint
+      - run: make test
+      - run: make eval   # offline backend: no API spend

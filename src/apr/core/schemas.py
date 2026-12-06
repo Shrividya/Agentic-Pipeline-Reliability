@@ -82,6 +82,9 @@ class Verification(BaseModel):
     rows_in: int = 0
     rows_out: int = 0
     remaining_violations: list[Violation] = Field(default_factory=list)
+    # Output columns whose values cannot be traced back to an input column, row by row. Only computed
+    # when the row count is unchanged; a fix that rewrites data rather than repairing it shows up here.
+    altered_columns: list[str] = Field(default_factory=list)
     error: str | None = None
 
 

@@ -15,8 +15,8 @@ Stack: Airflow 3.4, Kubernetes (kind + Calico), Claude Haiku, MLflow on Databric
 
 | Outcome | Action |
 |---|---|
-| Fix verified, rows preserved, confidence >= 0.7 | Applied automatically |
-| Fix verified but rows change, or low confidence | Slack message, then approval in the Airflow UI |
+| Fix verified, rows and values preserved (only renames and numeric casts), confidence >= 0.7 | Applied automatically |
+| Fix verified but rows or values change, or low confidence | Slack message, then approval in the Airflow UI |
 | No fix, fix fails verification, or daily budget exceeded | Escalated to Slack |
 
 Applied fixes are stored in an Airflow Variable. The next `transactions` run uses them, but only on a batch that is actually broken.
@@ -28,7 +28,7 @@ Applied fixes are stored in an Airflow Variable. The next `transactions` run use
 ## Safety and cost controls
 
 - **PII**: sensitive columns are dropped, direct identifiers are replaced with HMAC pseudonyms, free text is scrubbed, and a final scan blocks the run if anything looks like an email or card number.
-- **SQL**: model-written SQL runs on an in-memory SQLite copy with an authorizer that allows reads only.
+- **SQL**: model-written SQL runs on an in-memory SQLite copy with an authorizer that allows reads only, a 5-second time limit and a 1 MB cap on any single value.
 - **Pod**: non-root, read-only filesystem, no capabilities, no service account token, resource limits, `restricted` Pod Security Standard.
 - **Network**: default deny. Only pods labelled `apr.io/egress-llm=true` can reach the Claude API. A Calico policy blocks the cloud metadata address. `make verify-egress` tests this.
 - **Cost**: rules handle simple faults with no LLM call. Verified fixes are cached for 7 days. The agent has step and token limits. A daily budget is reserved before each run and settled after it.

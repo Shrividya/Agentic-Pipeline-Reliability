@@ -20,16 +20,16 @@ from airflow.providers.standard.operators.hitl import ApprovalOperator
 from airflow.sdk import Variable, dag, task
 from kubernetes.client import models as k8s
 
-from src.apr import cache as fix_cache
-from src.apr.agent.config import AgentConfig
-from src.apr.budget import BudgetLedger
-from src.apr.core.contract import check_batch
-from src.apr.core.evidence import build_evidence
-from src.apr.core.policy import decide
-from src.apr.core.schemas import AgentReport
-from src.apr.core.synthetic import TRANSACTIONS_CONTRACT
-from src.apr.core.verify import verify_fix
-from src.apr.notify import NotificationError, notify_approval, notify_escalation
+from apr import cache as fix_cache
+from apr.agent.config import AgentConfig
+from apr.budget import BudgetLedger
+from apr.core.contract import check_batch
+from apr.core.evidence import build_evidence
+from apr.core.policy import decide
+from apr.core.schemas import AgentReport
+from apr.core.synthetic import TRANSACTIONS_CONTRACT
+from apr.core.verify import verify_fix
+from apr.notify import NotificationError, notify_approval, notify_escalation, notify_task_failure
 
 # The XCom sidecar Airflow injects has no securityContext, so the `restricted` Pod Security Standard
 # rejects the pod. Give it the same restricted context as the agent container instead of weakening
@@ -70,7 +70,29 @@ def _max_incident_cost() -> float:
     return cfg.cost_usd(0, cfg.max_total_tokens) if BACKEND == "anthropic" else 0.0
 
 
-@dag(dag_id="incident_triage", schedule=None, catchup=False, max_active_runs=4, tags=["apr"])
+def alert_task_failure(context: dict) -> None:
+    """on_failure_callback: tell Slack when a task crashes, since escalate only runs if gate succeeds.
+
+    Must never raise (a broken alert must not mask the original failure) and must not depend on the
+    state that may have caused the failure, so a missing HMAC key falls back to a throwaway one.
+    """
+    try:
+        ti = context["task_instance"]
+        try:
+            key = _key()
+        except Exception:
+            key = os.urandom(32)
+        exc = context.get("exception")
+        error = f"{type(exc).__name__}: {exc}" if exc else "unknown error"
+        base = os.environ.get("APR_AIRFLOW_URL", "http://localhost:8080").rstrip("/")
+        url = f"{base}/dags/{ti.dag_id}/runs/{ti.run_id}/tasks/{ti.task_id}"
+        notify_task_failure(ti.dag_id, ti.task_id, ti.run_id, error, key, url)
+    except Exception as e:  # noqa: BLE001
+        print(f"WARNING: failure alert could not be sent: {e}")
+
+
+@dag(dag_id="incident_triage", schedule=None, catchup=False, max_active_runs=4, tags=["apr"],
+     default_args={"on_failure_callback": alert_task_failure})
 def incident_triage():
     @task(pool="apr_budget")
     def collect(dag_run=None) -> dict:
@@ -142,7 +164,7 @@ def incident_triage():
         decision = decide(report, verification, budget_exceeded=c["over_budget"])
         if verification.passed and not c["cached"]:
             Variable.set(f"apr_cache_{c['fingerprint']}", fix_cache.dump(report.model_dump()))
-        from src.apr.observability import log_incident
+        from apr.observability import log_incident
 
         ev = json.loads(c["evidence"])
         log_incident(ev["incident_id"], c["fingerprint"], report.model_dump(), stats,
