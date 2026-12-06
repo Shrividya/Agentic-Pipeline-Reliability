@@ -25,7 +25,7 @@ from apr.agent.config import AgentConfig
 from apr.budget import BudgetLedger
 from apr.core.contract import check_batch
 from apr.core.evidence import build_evidence
-from apr.core.heal import fix_key
+from apr.core.heal import heal
 from apr.core.policy import decide
 from apr.core.schemas import AgentReport
 from apr.core.synthetic import TRANSACTIONS_CONTRACT
@@ -59,10 +59,6 @@ def _ledger() -> BudgetLedger:
     limit = float(Variable.get("apr_daily_budget_usd", default="1.0"))
     return BudgetLedger(lambda: Variable.get("apr_budget_ledger", default=None),
                         lambda s: Variable.set("apr_budget_ledger", s), limit)
-
-
-def _cache_ttl_days() -> float:
-    return float(os.environ.get("APR_CACHE_TTL_DAYS", fix_cache.DEFAULT_TTL_DAYS))
 
 
 def _max_incident_cost() -> float:
@@ -101,8 +97,12 @@ def incident_triage():
         rows = json.loads(Path(conf["batch_path"]).read_text())
         violations = check_batch(rows, TRANSACTIONS_CONTRACT)
         ev = build_evidence(conf["incident_id"], rows, TRANSACTIONS_CONTRACT, violations, _key())
-        # reuse a verified fix, unless it is older than the TTL
-        cached = fix_cache.load(Variable.get(f"apr_cache_{ev.fingerprint()}", default=None), _cache_ttl_days())
+        # reuse a fix that was applied before, unless it is older than the TTL or no longer repairs this
+        # batch (a stale entry must not stop the agent from running)
+        cached = fix_cache.load(Variable.get(fix_cache.key(ev.fingerprint()), default=None),
+                                fix_cache.ttl_days_from_env())
+        if cached and heal(rows, cached["report"].get("fix_sql"), TRANSACTIONS_CONTRACT) is None:
+            cached = None
         reserved, over_budget = 0.0, False
         if not cached:  # reserve worst-case spend BEFORE the pod starts; refuse if it would exceed the limit
             reserved = _max_incident_cost()
@@ -163,15 +163,13 @@ def incident_triage():
         if c["reserved"] or actual:
             _ledger().settle(c["reserved"], actual)  # replace the reservation with the real cost
         decision = decide(report, verification, budget_exceeded=c["over_budget"])
-        if verification.passed and not c["cached"]:
-            Variable.set(f"apr_cache_{c['fingerprint']}", fix_cache.dump(report.model_dump()))
         from apr.observability import log_incident
 
         ev = json.loads(c["evidence"])
         log_incident(ev["incident_id"], c["fingerprint"], report.model_dump(), stats,
                      verification.model_dump(), decision.model_dump(), _key())
         return {"decision": decision.model_dump(), "report": report.model_dump(),
-                "incident_id": ev["incident_id"]}
+                "incident_id": ev["incident_id"], "fingerprint": c["fingerprint"]}
 
     @task.branch
     def route(g: dict) -> str:
@@ -199,8 +197,9 @@ def incident_triage():
 
     @task(trigger_rule="none_failed_min_one_success")
     def apply_fix(g: dict) -> None:
-        Variable.set("apr_pos_transformations", g["report"]["fix_sql"])  # reused by future broken batches
-        Variable.set(fix_key(g["incident_id"]), g["report"]["fix_sql"])  # handed back to the waiting pipeline run
+        # The one place a fix is remembered, so only applied fixes are stored (a rejected one never is). The
+        # waiting `transactions` run and any later batch with the same fingerprint read it from here.
+        Variable.set(fix_cache.key(g["fingerprint"]), fix_cache.dump(g["report"]))
         print(f"applied verified transform for incident {g['incident_id']}")
 
     g = gate(c, agent.output)

@@ -1,4 +1,5 @@
-FAULTS = ["healthy", "schema_drift", "type_drift", "null_spike", "duplicate_keys", "empty_batch"]
+FAULTS = ["healthy", "schema_drift", "type_drift", "null_spike", "duplicate_keys", "empty_batch",
+          "epoch_timestamps"]
 
 TRANSACTION_TYPES = [
     "SALE",

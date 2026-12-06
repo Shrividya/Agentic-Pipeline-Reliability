@@ -16,14 +16,27 @@ from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOpe
 from airflow.sdk import Param, Variable, dag, task
 from airflow.sdk.exceptions import AirflowFailException
 
-from apr.core.contract import check_batch
-from apr.core.heal import fix_key, heal
+from apr import cache as fix_cache
+from apr.core.contract import check_batch, observed_columns
+from apr.core.heal import heal
+from apr.core.retention import discard, sweep
+from apr.core.schemas import fingerprint
 from apr.core.synthetic import TRANSACTIONS_CONTRACT, generate_batch
 from apr.core.values import FAULTS
 
 DATA_DIR = Path(os.environ.get("APR_DATA_DIR", "/opt/airflow/data"))
 # How long a run waits for triage, which includes a human approving a medium-risk fix.
 TRIAGE_TIMEOUT = timedelta(hours=float(os.environ.get("APR_TRIAGE_TIMEOUT_HOURS", "4")))
+# Batch files older than this are deleted. Never shorter than a run's wait for triage (plus an hour of slack),
+# or the sweep could remove the raw batch from under a run that is still waiting for approval.
+RETENTION_HOURS = max(float(os.environ.get("APR_DATA_RETENTION_HOURS", "24")),
+                      TRIAGE_TIMEOUT.total_seconds() / 3600 + 1)
+
+
+def _stored_fix(fp: str) -> str | None:
+    """The fix applied for this failure fingerprint, if one exists and has not expired."""
+    entry = fix_cache.load(Variable.get(fix_cache.key(fp), default=None), fix_cache.ttl_days_from_env())
+    return entry["report"].get("fix_sql") if entry else None
 
 
 def _write(name: str, rows: list[dict]) -> str:
@@ -39,20 +52,22 @@ def _write(name: str, rows: list[dict]) -> str:
 def transactions():
     @task
     def ingest_and_check(params=None, run_id=None) -> dict:
+        sweep(DATA_DIR, RETENTION_HOURS)  # expire old batch files, including raw ones left by failed runs
         raw = generate_batch(params["fault"], params["rows"])
-        if not check_batch(raw, TRANSACTIONS_CONTRACT):
+        violations = check_batch(raw, TRANSACTIONS_CONTRACT)
+        if not violations:
             return {"ok": True, "incident_id": run_id, "healed": False,
                     "clean_path": _write(f"{run_id}.clean.json", raw)}
-        # Fast path: a fix that an earlier incident already got approved. Applied only to a batch that is
-        # actually broken, and kept only if the result passes the contract.
-        fixed = heal(raw, Variable.get("apr_pos_transformations", default=None), TRANSACTIONS_CONTRACT)
+        fp = fingerprint(violations, observed_columns(raw))
+        # Fast path: a fix an earlier incident already got applied. Used only on a batch that is actually
+        # broken, and kept only if the result passes the contract.
+        fixed = heal(raw, _stored_fix(fp), TRANSACTIONS_CONTRACT)
         if fixed is not None:
             return {"ok": True, "incident_id": run_id, "healed": True,
                     "clean_path": _write(f"{run_id}.clean.json", fixed)}
-        violations = check_batch(raw, TRANSACTIONS_CONTRACT)
         # the triage DAG, and heal_batch below, re-read the raw batch from here
         return {"ok": False, "incident_id": run_id, "batch_path": _write(f"{run_id}.json", raw),
-                "violations": [v.model_dump() for v in violations]}
+                "fingerprint": fp, "violations": [v.model_dump() for v in violations]}
 
     @task.short_circuit
     def has_violations(result: dict) -> bool:
@@ -64,17 +79,24 @@ def transactions():
 
     @task
     def heal_batch(result: dict) -> dict:
-        """Apply the fix triage approved for this incident to this batch; fail if it does not fully repair it."""
-        key = fix_key(result["incident_id"])
+        """Apply the fix triage stored for this failure to this batch; fail if it does not fully repair it."""
         rows = json.loads(Path(result["batch_path"]).read_text())
-        fixed = heal(rows, Variable.get(key, default=None), TRANSACTIONS_CONTRACT)
+        fixed = heal(rows, _stored_fix(result["fingerprint"]), TRANSACTIONS_CONTRACT)
         if fixed is None:
             kinds = [v["kind"] for v in result["violations"]]
             raise AirflowFailException(
                 f"Data contract violated ({kinds}) and triage produced no fix that repairs it; nothing published")
-        Variable.delete(key)
         return {"ok": True, "incident_id": result["incident_id"], "healed": True,
                 "clean_path": _write(f"{result['incident_id']}.clean.json", fixed)}
+
+    @task
+    def cleanup_raw_batch(result: dict) -> None:
+        """Delete the raw, unredacted batch however the run ended: healed, failed, escalated or timed out.
+
+        Runs as a teardown task, so it always executes but does not decide the run's state: a failed
+        heal_batch still fails the run.
+        """
+        discard(result["batch_path"], DATA_DIR)
 
     res = ingest_and_check()
     payload = build_config_payload(res)
@@ -89,7 +111,9 @@ def transactions():
         failed_states=["failed"],
         execution_timeout=TRIAGE_TIMEOUT,
     )
-    has_violations(res) >> payload >> triage >> heal_batch(res)
+    healed = heal_batch(res)
+    has_violations(res) >> payload >> triage >> healed
+    healed >> cleanup_raw_batch(res).as_teardown()
 
 
 transactions()

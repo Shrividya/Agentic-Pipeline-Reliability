@@ -22,7 +22,11 @@ PARSE = """
 import json, sys
 from airflow.dag_processing.dagbag import DagBag
 bag = DagBag(dag_folder=sys.argv[1])
-print(json.dumps({"errors": {k: v[-500:] for k, v in bag.import_errors.items()}, "dags": sorted(bag.dag_ids)}))
+t = bag.dags["transactions"].task_dict if "transactions" in bag.dags else {}
+cleanup = t.get("cleanup_raw_batch")
+print(json.dumps({"errors": {k: v[-500:] for k, v in bag.import_errors.items()}, "dags": sorted(bag.dag_ids),
+                  "cleanup_is_teardown": bool(cleanup and cleanup.is_teardown),
+                  "cleanup_upstream": sorted(cleanup.upstream_task_ids) if cleanup else []}))
 """
 
 
@@ -35,3 +39,5 @@ def test_dags_import_without_errors(tmp_path):
     result = json.loads(proc.stdout.strip().splitlines()[-1])
     assert result["errors"] == {}
     assert {"transactions", "incident_triage"} <= set(result["dags"])
+    # The raw batch must be removed however the run ends, without the cleanup masking a failed heal_batch.
+    assert result["cleanup_is_teardown"] and "heal_batch" in result["cleanup_upstream"]

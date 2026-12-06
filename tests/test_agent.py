@@ -112,3 +112,28 @@ def test_agent_can_verify_a_fix_when_a_sensitive_column_is_withheld():
 
     # The gate stays strict: against the full batch the real contract must hold, including that column.
     assert verify_fix(generate_batch("schema_drift"), sql, TRANSACTIONS_CONTRACT).passed
+
+
+def test_llm_path_fixes_a_fault_no_rule_covers_and_a_human_must_approve_it():
+    """epoch_timestamps: rules return nothing, a model proposes strftime, the gate re-verifies and asks a human."""
+    from apr.core import rules
+    from apr.core.verify import verify_fix
+
+    rows = generate_batch("epoch_timestamps")
+    ev = _evidence("epoch_timestamps")
+    assert rules.classify(ev) is None
+    assert any(v.kind == "type_mismatch" and v.column == "timestamp" for v in ev.violations)
+    assert [r["timestamp"] for r in ev.sample_rows][0] == rows[0]["timestamp"]  # the model can see the values
+
+    cols = ", ".join("strftime('%Y-%m-%dT%H:%M:%S', \"timestamp\", 'unixepoch') AS \"timestamp\""
+                     if c == "timestamp" else f'"{c}"' for c in TRANSACTIONS_CONTRACT.column_names)
+    fix = f"SELECT {cols} FROM batch"
+    submit = Turn(tool_calls=[ToolCall("1", "submit_report", {"root_cause": "timestamps are unix epoch seconds",
+                                                              "fix_sql": fix, "confidence": 0.95})], raw_content=[])
+    report, stats = run_agent(ev, AgentConfig(backend="anthropic", rules_first=False), ScriptedBackend([submit]))
+    assert stats.used_llm and report.fix_sql == fix
+
+    v = verify_fix(rows, report.fix_sql, TRANSACTIONS_CONTRACT)
+    assert v.passed and v.altered_columns == ["timestamp"]  # derived values: not a pure cast or rename
+    d = decide(report, v)
+    assert d.action == "require_approval" and "timestamp" in d.reason

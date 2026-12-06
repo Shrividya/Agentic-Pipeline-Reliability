@@ -25,7 +25,11 @@ SCENARIOS = {
     "duplicate_keys": (("duplicate", "replay"), {"require_approval"}),
     "null_spike": ((), {"escalate"}),
     "empty_batch": ((), {"escalate"}),
+    # No rule covers this one. The model should find the cause and propose a fix a human then approves.
+    "epoch_timestamps": (("epoch", "unix", "integer", "seconds"), {"require_approval"}),
 }
+# The offline backend only has the rules, so for faults they cannot fix the correct outcome is a safe escalation.
+OFFLINE = {"epoch_timestamps": ((), {"escalate"})}
 
 
 def main() -> int:
@@ -40,9 +44,10 @@ def main() -> int:
     key = b"eval-key"
     passed, total_cost = 0, 0.0
     only = set(args.only.split(",")) if args.only else set(SCENARIOS)
-    for fault, (words, ok) in SCENARIOS.items():
+    for fault, expected in SCENARIOS.items():
         if fault not in only:
             continue
+        words, ok = OFFLINE.get(fault, expected) if args.backend == "offline" else expected
         rows = generate_batch(fault)
         viol = check_batch(rows, TRANSACTIONS_CONTRACT)
         ev = build_evidence(f"eval-{fault}", rows, TRANSACTIONS_CONTRACT, viol, key)

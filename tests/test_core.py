@@ -18,6 +18,7 @@ EXPECT = {  # fault -> expected action under the offline backend
     "duplicate_keys": "require_approval",
     "null_spike": "escalate",
     "empty_batch": "escalate",
+    "epoch_timestamps": "escalate",  # no rule covers it; only the LLM path can propose a fix
 }
 
 

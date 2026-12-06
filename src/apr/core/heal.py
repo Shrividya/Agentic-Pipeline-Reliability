@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-
 from .contract import check_batch
 from .schemas import Contract, Row
 from .sqlsandbox import SqlError
@@ -23,7 +21,3 @@ def heal(rows: list[Row], fix_sql: str | None, contract: Contract) -> list[Row] 
         return None
     return None if check_batch(candidate, contract) else candidate
 
-
-def fix_key(incident_id: str) -> str:
-    """Variable name under which triage hands the approved fix for one incident back to its pipeline run."""
-    return "apr_fix_" + hashlib.sha256(incident_id.encode()).hexdigest()[:16]

@@ -48,7 +48,8 @@ images:
 	docker build -f docker/airflow.Dockerfile -t apr-airflow:dev .
 	kind load docker-image apr-agent:dev apr-airflow:dev --name apr
 
-secrets:
+secrets:  # creates the namespaces first: on a fresh cluster `deploy` has not run yet, so they do not exist
+	$(K) apply -f k8s/namespace.yaml
 	$(K) create secret generic apr-databricks -n airflow \
 	  --from-literal=host="$$DATABRICKS_HOST" --from-literal=token="$$DATABRICKS_TOKEN" \
 	  --dry-run=client -o yaml | $(K) apply -f -

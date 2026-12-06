@@ -47,6 +47,13 @@ class Violation(BaseModel):
     detail: str = ""
 
 
+def fingerprint(violations: list[Violation], observed_columns: list[str]) -> str:
+    """Stable failure signature. Needs no secret, so the pipeline and triage compute the same one."""
+    sig = "|".join(sorted(f"{v.kind}:{v.column}" for v in violations))
+    sig += "|" + ",".join(sorted(observed_columns))
+    return hashlib.sha256(sig.encode()).hexdigest()[:16]
+
+
 class Evidence(BaseModel):
     """Redacted, size-capped bundle. The only data the agent and the LLM see."""
 
@@ -61,10 +68,7 @@ class Evidence(BaseModel):
     log_excerpt: str = ""
 
     def fingerprint(self) -> str:
-        """Stable failure signature used by the incident cache."""
-        sig = "|".join(sorted(f"{v.kind}:{v.column}" for v in self.violations))
-        sig += "|" + ",".join(sorted(self.observed_columns))
-        return hashlib.sha256(sig.encode()).hexdigest()[:16]
+        return fingerprint(self.violations, self.observed_columns)
 
 
 class AgentReport(BaseModel):

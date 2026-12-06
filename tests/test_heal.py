@@ -1,8 +1,9 @@
+from apr import cache as fix_cache
 from apr.agent.config import AgentConfig
 from apr.agent.loop import run_agent
 from apr.core.contract import check_batch
 from apr.core.evidence import build_evidence
-from apr.core.heal import fix_key, heal
+from apr.core.heal import heal
 from apr.core.synthetic import TRANSACTIONS_CONTRACT as C
 from apr.core.synthetic import generate_batch
 
@@ -35,7 +36,18 @@ def test_heal_refuses_a_missing_wrong_or_broken_fix():
     assert heal(rows, "SELECT nope FROM batch", C) is None
 
 
-def test_fix_key_is_a_safe_stable_variable_name():
-    k = fix_key("manual__2026-12-06T01:12:57.123+00:00")
-    assert k == fix_key("manual__2026-12-06T01:12:57.123+00:00") and k.replace("_", "").isalnum()
-    assert k != fix_key("other")
+def test_fingerprint_matches_between_pipeline_and_triage():
+    """transactions has no HMAC key and no Evidence, yet must find the entry triage stored."""
+    from apr.core.contract import observed_columns
+    from apr.core.schemas import fingerprint
+
+    rows = generate_batch("schema_drift")
+    viol = check_batch(rows, C)
+    ev = build_evidence("t", rows, C, viol, b"k")
+    assert fingerprint(viol, observed_columns(rows)) == ev.fingerprint()
+
+
+def test_cache_key_and_ttl_env(monkeypatch):
+    assert fix_cache.key("abc") == "apr_cache_abc"
+    monkeypatch.setenv("APR_CACHE_TTL_DAYS", "2")
+    assert fix_cache.ttl_days_from_env() == 2.0

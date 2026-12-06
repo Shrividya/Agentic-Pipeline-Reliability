@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from datetime import UTC, datetime
 
 from .schemas import ColumnSpec, Contract, Row
 from .values import (
@@ -82,4 +83,7 @@ def generate_batch(fault: str = "healthy", n: int = 100, seed: int = 7) -> list[
             rows += [dict(r) for r in rows[: max(1, n // 10)]]
         case "empty_batch":
             rows = []
+        case "epoch_timestamps":  # upstream switched ISO text to Unix seconds; no rule covers this, so it needs the LLM
+            for r in rows:
+                r["timestamp"] = int(datetime.fromisoformat(r["timestamp"]).replace(tzinfo=UTC).timestamp())
     return rows
