@@ -21,10 +21,12 @@ eval-live:  # opt-in: real api calls and logs to MLflow
 AIRFLOW_VERSION := 3.4.0
 PYTHON_VERSION := 3.11
 
+# The Airflow constraints pin anthropic below what pyproject.toml requires, so drop that one pin.
 dev:
 	uv venv --clear --python $(PYTHON_VERSION) .venv
-	uv pip install --python .venv/bin/python -e ".[dev,agent,mlflow,airflow]" \
-	  --constraint https://raw.githubusercontent.com/apache/airflow/constraints-$(AIRFLOW_VERSION)/constraints-$(PYTHON_VERSION).txt
+	curl -sSf https://raw.githubusercontent.com/apache/airflow/constraints-$(AIRFLOW_VERSION)/constraints-$(PYTHON_VERSION).txt \
+	  | grep -v -i '^anthropic==' > .venv/constraints.txt
+	uv pip install --python .venv/bin/python -e ".[dev,agent,mlflow,airflow]" --constraint .venv/constraints.txt
 
 CALICO_VERSION := v3.33.0
 
