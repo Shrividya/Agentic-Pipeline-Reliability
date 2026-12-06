@@ -7,7 +7,7 @@ Stack: Airflow 3.4, Kubernetes (kind + Calico), Claude Haiku, MLflow on Databric
 ## How it works
 
 1. The `transactions` DAG generates a synthetic POS batch and checks it against a data contract.
-2. If the contract fails, it triggers the `incident_triage` DAG.
+2. If the contract fails, it triggers the `incident_triage` DAG and waits for it (deferred, so no worker is held).
 3. Triage redacts PII from the batch and builds a small evidence bundle.
 4. An agent runs in a locked-down pod. It sees only the redacted sample and can only run read-only SQL on it. It returns a root cause and a fix as a single `SELECT`.
 5. A gate re-runs the fix on the full batch and recomputes the risk. The agent's own claims are ignored.
@@ -19,7 +19,9 @@ Stack: Airflow 3.4, Kubernetes (kind + Calico), Claude Haiku, MLflow on Databric
 | Fix verified but rows or values change, or low confidence | Slack message, then approval in the Airflow UI |
 | No fix, fix fails verification, or daily budget exceeded | Escalated to Slack |
 
-Applied fixes are stored in an Airflow Variable. The next `transactions` run uses them, but only on a batch that is actually broken.
+When triage approves a fix (automatically, or after a human approves it), it hands the fix back to the waiting `transactions` run. That run's `heal_batch` task applies it to the same batch, re-checks the contract and publishes the repaired rows, so the run passes. If triage escalates, a human rejects the fix, or the fix does not fully repair the batch, the run fails and nothing is published. The fix is also kept in an Airflow Variable, so a later broken batch is repaired in `ingest_and_check` without calling triage again, but only if the batch is actually broken and the result passes the contract.
+
+A run waits up to `APR_TRIAGE_TIMEOUT_HOURS` (default 4) for triage, which includes a human approving a medium-risk fix.
 
 ## Faults the demo can inject
 
@@ -69,6 +71,7 @@ Use `APR_BACKEND=offline` to run without an API key. A rule-based stand-in repla
 | `APR_MAX_STEPS`, `APR_MAX_TOTAL_TOKENS` | `8`, `40000` | Agent limits |
 | `APR_PRICE_IN`, `APR_PRICE_OUT` | `1.0`, `5.0` | USD per million tokens. Check against current pricing |
 | `APR_CACHE_TTL_DAYS` | `7` | Lifetime of a cached fix |
+| `APR_TRIAGE_TIMEOUT_HOURS` | `4` | How long a `transactions` run waits for triage |
 | `ANTHROPIC_API_KEY` | | Stored as a Kubernetes secret |
 | `DATABRICKS_HOST`, `DATABRICKS_TOKEN` | | MLflow logging. Falls back to a local store |
 | `APR_SLACK_WEBHOOK_URL` | | Slack notifications |
@@ -78,7 +81,7 @@ Airflow Variables: `apr_hmac_key` (required), `apr_daily_budget_usd` (default `1
 ## Layout
 
 ```
-src/apr/core/     contract check, redaction, SQL sandbox, verify, rules, policy
+src/apr/core/     contract check, redaction, SQL sandbox, verify, heal, rules, policy
 src/apr/agent/    agent loop, tools, prompts, pod entrypoint
 src/apr/          budget ledger, fix cache, Slack, MLflow logging
 dags/             transactions and incident_triage

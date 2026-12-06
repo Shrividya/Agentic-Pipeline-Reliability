@@ -25,6 +25,7 @@ from apr.agent.config import AgentConfig
 from apr.budget import BudgetLedger
 from apr.core.contract import check_batch
 from apr.core.evidence import build_evidence
+from apr.core.heal import fix_key
 from apr.core.policy import decide
 from apr.core.schemas import AgentReport
 from apr.core.synthetic import TRANSACTIONS_CONTRACT
@@ -198,7 +199,8 @@ def incident_triage():
 
     @task(trigger_rule="none_failed_min_one_success")
     def apply_fix(g: dict) -> None:
-        Variable.set("apr_pos_transformations", g["report"]["fix_sql"])
+        Variable.set("apr_pos_transformations", g["report"]["fix_sql"])  # reused by future broken batches
+        Variable.set(fix_key(g["incident_id"]), g["report"]["fix_sql"])  # handed back to the waiting pipeline run
         print(f"applied verified transform for incident {g['incident_id']}")
 
     g = gate(c, agent.output)
