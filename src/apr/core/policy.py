@@ -13,12 +13,12 @@ def assess_risk(report: AgentReport, v: Verification) -> Risk:
     if not v.ran or not v.passed or not report.fix_sql:
         return "high"
     if v.rows_out != v.rows_in:
-        return "medium"  # rows dropped/changed: a human should look
+        return "medium"
     if _ROW_FILTERING.search(report.fix_sql):
         return "medium"
     if v.altered_columns:
-        return "medium"  # values were rewritten, not just cast or renamed
-    return "low"  # row-preserving projection/cast/rename that passes the contract and keeps every value
+        return "medium"
+    return "low"
 
 
 def decide(report: AgentReport, v: Verification, budget_exceeded: bool = False) -> Decision:

@@ -7,7 +7,6 @@ from collections import Counter
 
 from .schemas import Contract, Row, Violation
 
-
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 
 
@@ -27,8 +26,8 @@ def value_matches_type(value: object, typ: str) -> bool:
     if typ == "float":
         return isinstance(value, (int, float)) and not isinstance(value, bool)
     if typ == "bool":
-        return isinstance(value, bool)  # strictly True/False; a raw 0/1 is a type violation
-    return isinstance(value, str)  # str and timestamp (ISO-8601 text)
+        return isinstance(value, bool)
+    return isinstance(value, str)
 
 
 def observed_columns(rows: list[Row]) -> list[str]:

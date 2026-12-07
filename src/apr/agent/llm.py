@@ -24,7 +24,7 @@ class Turn:
     tool_calls: list[ToolCall] = field(default_factory=list)
     tokens_in: int = 0
     tokens_out: int = 0
-    raw_content: Any = None  # provider-native assistant content, echoed back into history
+    raw_content: Any = None
 
 
 class Backend(Protocol):
@@ -52,7 +52,7 @@ class OfflineBackend:
 
 class AnthropicBackend:
     def __init__(self, cfg: AgentConfig) -> None:
-        import anthropic  # optional dependency (extra: agent)
+        import anthropic
 
         self.client = anthropic.Anthropic()
         self.cfg = cfg

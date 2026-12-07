@@ -12,13 +12,13 @@ from apr.core.synthetic import FAULTS, TRANSACTIONS_CONTRACT, generate_batch
 from apr.core.verify import verify_fix
 
 KEY = b"test-key"
-EXPECT = {  # fault -> expected action under the offline backend
+EXPECT = {
     "schema_drift": "auto_remediate",
     "type_drift": "auto_remediate",
     "duplicate_keys": "require_approval",
     "null_spike": "escalate",
     "empty_batch": "escalate",
-    "epoch_timestamps": "escalate",  # no rule covers it; only the LLM path can propose a fix
+    "epoch_timestamps": "escalate",
 }
 
 
@@ -47,9 +47,9 @@ def test_raw_pii_never_in_evidence():
     rows, _, ev = _incident("schema_drift")
     assert set(ev.withheld_columns) == {"auth_code", "card_present", "merchant_id", "terminal_id", "store_location"}
     payload = ev.model_dump_json()
-    assert all(c not in r for r in ev.sample_rows for c in ev.withheld_columns)  # dropped entirely
+    assert all(c not in r for r in ev.sample_rows for c in ev.withheld_columns)
     for col in ("auth_code", "merchant_id", "terminal_id", "store_location"):
-        assert not any(str(r[col]) in payload for r in rows[:50] if col in r), col  # raw values never leak
+        assert not any(str(r[col]) in payload for r in rows[:50] if col in r), col
 
 
 def test_backstop_blocks_leak():
@@ -85,7 +85,7 @@ def test_budget_exceeded_forces_escalation():
 
 def test_timestamps_survive_redaction_but_phone_numbers_in_free_text_do_not():
     rows, _, ev = _incident("schema_drift")
-    assert ev.sample_rows[0]["timestamp"] == rows[0]["timestamp"]  # dates are not phone numbers
+    assert ev.sample_rows[0]["timestamp"] == rows[0]["timestamp"]
     from apr.core.evidence import scrub_text
 
     assert "<phone:" in scrub_text("call 415-555-0134 now", KEY)
@@ -95,7 +95,7 @@ def test_sample_includes_the_rows_that_caused_the_violation():
     """Duplicates sit at the end of the batch and must still appear in the sample."""
     rows, _, ev = _incident("duplicate_keys")
     ids = [r["transaction_id"] for r in ev.sample_rows]
-    assert len(ev.sample_rows) <= 50 and len(ids) != len(set(ids))  # duplicates are visible
+    assert len(ev.sample_rows) <= 50 and len(ids) != len(set(ids))
 
     # merchant_id is sensitive, so a null spike on it is reported without exposing the column at all.
     _, viol, nulls = _incident("null_spike")
@@ -106,7 +106,7 @@ def test_sample_includes_the_rows_that_caused_the_violation():
 def test_card_present_must_be_a_real_bool_but_a_sqlite_fix_may_return_0_1():
     rows = generate_batch("healthy", 5)
     assert all(isinstance(r["card_present"], bool) for r in rows)
-    rows[0]["card_present"] = 1  # upstream sent an int: that is a violation in raw data
+    rows[0]["card_present"] = 1
     assert any(v.kind == "type_mismatch" and v.column == "card_present"
                for v in check_batch(rows, TRANSACTIONS_CONTRACT))
     # a fix that passes the column through returns SQLite's 0/1 and must still verify
@@ -162,7 +162,7 @@ def test_email_pseudonym_ignores_case_and_surrounding_whitespace():
 
     key = b"k"
     assert pseudonym("Jane@X.com", "email", key) == pseudonym(" jane@x.com ", "email", key)
-    assert pseudonym("Jane", "str", key) != pseudonym("jane", "str", key)  # non-emails stay case-sensitive
+    assert pseudonym("Jane", "str", key) != pseudonym("jane", "str", key)
 
 
 def test_duplicate_check_treats_emails_differing_only_by_case_as_duplicates():
@@ -201,4 +201,4 @@ def test_rules_dedupe_fix_keeps_non_email_keys_case_sensitive():
     contract, rows = _email_keyed_rows(["TX-a", "TX-A", "TX-a"])
     ev = build_evidence("inc-1", rows, contract, check_batch(rows, contract), KEY)
     v = verify_fix(rows, classify(ev).fix_sql, contract)
-    assert v.passed and v.rows_out == 2  # TX-a duplicate removed; TX-A is a different key
+    assert v.passed and v.rows_out == 2

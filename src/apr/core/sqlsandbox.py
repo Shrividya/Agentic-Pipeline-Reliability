@@ -17,7 +17,7 @@ TABLE = "batch"
 MAX_ROWS = 10_000
 TIMEOUT_S = 5.0
 MAX_VALUE_BYTES = 1_000_000
-_PROGRESS_EVERY = 10_000  # sqlite VM instructions between deadline checks
+_PROGRESS_EVERY = 10_000
 _ALLOWED = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
             sqlite3.SQLITE_RECURSIVE}
 
@@ -37,7 +37,7 @@ def _load(rows: list[Row], extra_columns: tuple[str, ...] = ()) -> sqlite3.Conne
         for k in r:
             if k not in cols:
                 cols.append(k)
-    cols += [c for c in extra_columns if c not in cols]  # withheld columns exist, with NULL values
+    cols += [c for c in extra_columns if c not in cols]
     if not cols:
         cols = ["_empty"]
     quoted = ", ".join('"' + c.replace('"', '""') + '"' for c in cols)

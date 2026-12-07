@@ -19,7 +19,7 @@ def test_rule_fixes_heal_their_own_fault():
         rows, fix = _rules_fix(fault)
         healed = heal(rows, fix, C)
         assert healed is not None and check_batch(healed, C) == [] and len(healed) == len(rows)
-        assert all(isinstance(r["card_present"], bool) for r in healed)  # SQLite 0/1 mapped back
+        assert all(isinstance(r["card_present"], bool) for r in healed)
 
 
 def test_duplicate_fix_drops_the_replayed_rows():
@@ -31,7 +31,7 @@ def test_duplicate_fix_drops_the_replayed_rows():
 def test_heal_refuses_a_missing_wrong_or_broken_fix():
     rows, fix = _rules_fix("schema_drift")
     assert heal(rows, None, C) is None
-    assert heal(generate_batch("type_drift"), fix, C) is None  # fix for another fault does not repair it
+    assert heal(generate_batch("type_drift"), fix, C) is None
     assert heal(rows, "DROP TABLE batch", C) is None
     assert heal(rows, "SELECT nope FROM batch", C) is None
 

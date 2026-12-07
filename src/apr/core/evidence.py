@@ -47,7 +47,7 @@ def redact_rows(rows: list[Row], contract: Contract, key: bytes, strict: bool = 
                 if spec and spec.pii == "direct":
                     val = pseudonym(val, col, key)
                 elif spec is None and strict:
-                    val = pseudonym(val, "str", key)  # unknown column: pseudonymize
+                    val = pseudonym(val, "str", key)
                 else:
                     val = scrub_text(val, key, phones=not (spec and spec.type == "timestamp"))
             new[col] = val
@@ -80,7 +80,7 @@ def select_sample(rows: list[Row], contract: Contract, violations: list[Violatio
         else:
             continue
         chosen.update(hits[:IMPLICATED_PER_VIOLATION])
-    chosen.update(i for i in range(len(rows)) if len(chosen) < cap)  # fill with the head of the batch
+    chosen.update(i for i in range(len(rows)) if len(chosen) < cap)
     return [rows[i] for i in sorted(chosen)[:cap]]
 
 

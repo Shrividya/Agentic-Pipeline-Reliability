@@ -37,7 +37,7 @@ def test_sweep_ignores_symlinks_and_a_missing_directory(tmp_path):
 def test_discard_removes_a_file_inside_the_directory(tmp_path):
     f = _file(tmp_path / "run.json")
     assert discard(str(f), tmp_path) is True and not f.exists()
-    assert discard(str(f), tmp_path) is False  # already gone is not an error
+    assert discard(str(f), tmp_path) is False
 
 
 def test_discard_refuses_paths_outside_the_directory(tmp_path):
@@ -45,5 +45,5 @@ def test_discard_refuses_paths_outside_the_directory(tmp_path):
     data.mkdir()
     outside = _file(tmp_path / "secret.json")
     assert discard(str(outside), data) is False
-    assert discard(str(data / ".." / "secret.json"), data) is False  # traversal
+    assert discard(str(data / ".." / "secret.json"), data) is False
     assert outside.exists()

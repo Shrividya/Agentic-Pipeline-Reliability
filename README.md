@@ -21,7 +21,7 @@ Stack: Airflow 3.4, Kubernetes (kind + Calico), Claude Haiku, MLflow on Databric
 
 When triage approves a fix (automatically, or after a human approves it), it stores the fix under the failure's fingerprint, and the waiting `transactions` run's `heal_batch` task applies it to the same batch, re-checks the contract and publishes the repaired rows, so the run passes. If triage escalates, a human rejects the fix, or the fix does not fully repair the batch, the run fails and nothing is published. That one store (an Airflow Variable per fingerprint, 7-day TTL) is also how a later batch with the same failure is repaired in `ingest_and_check` without calling triage again. Only fixes that were actually applied are stored, so a rejected fix is never reused. A stored fix is a standing approval: it is reused only on a batch that is actually broken and only if the result passes the contract. Triage ignores a stored fix that no longer repairs the batch, so a stale entry cannot stop the agent from running.
 
-A run waits up to `APR_TRIAGE_TIMEOUT_HOURS` (default 4) for triage, which includes a human approving a medium-risk fix.
+A run waits up to `APR_TRIAGE_TIMEOUT_HOURS` (default 4) for triage, which includes a human approving a medium-risk fix. The `approve_fix` task in `incident_triage` has the same limit, so an approval nobody acts on times out, the triage run fails, and the fix is never stored.
 
 ## Faults the demo can inject
 

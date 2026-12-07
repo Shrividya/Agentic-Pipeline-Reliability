@@ -17,7 +17,7 @@ from .config import AgentConfig
 from .llm import Backend, make_backend
 from .tools import Tools
 
-MAX_TRACE_CHARS = 4_000  # per input/output; keeps the XCom payload small
+MAX_TRACE_CHARS = 4_000
 
 
 def _clip(value: object) -> str:

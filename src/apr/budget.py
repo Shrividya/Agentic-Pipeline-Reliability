@@ -28,7 +28,7 @@ class BudgetLedger:
     def _load(self) -> dict:
         raw = self._get()
         state = json.loads(raw) if raw else {}
-        if state.get("day") != self._today():  # new day: start clean
+        if state.get("day") != self._today():
             state = {"day": self._today(), "spent": 0.0, "reserved": 0.0}
         return state
 

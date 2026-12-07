@@ -52,7 +52,7 @@ def _write(name: str, rows: list[dict]) -> str:
 def transactions():
     @task
     def ingest_and_check(params=None, run_id=None) -> dict:
-        sweep(DATA_DIR, RETENTION_HOURS)  # expire old batch files, including raw ones left by failed runs
+        sweep(DATA_DIR, RETENTION_HOURS)
         raw = generate_batch(params["fault"], params["rows"])
         violations = check_batch(raw, TRANSACTIONS_CONTRACT)
         if not violations:
@@ -105,7 +105,7 @@ def transactions():
         trigger_dag_id="incident_triage",
         conf=payload,
         wait_for_completion=True,
-        deferrable=True,  # frees the worker slot while a human may be approving the fix
+        deferrable=True,
         poke_interval=15,
         allowed_states=["success"],
         failed_states=["failed"],

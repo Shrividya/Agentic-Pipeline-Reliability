@@ -82,7 +82,7 @@ def test_telemetry_failure_never_raises(monkeypatch):
 
     from apr import observability
 
-    monkeypatch.setitem(sys.modules, "mlflow", None)  # import fails inside log_incident
+    monkeypatch.setitem(sys.modules, "mlflow", None)
     observability.log_incident("i", "f", {}, {}, {}, {"action": "escalate", "risk": "high"}, KEY)
 
 
@@ -106,7 +106,7 @@ def test_agent_can_verify_a_fix_when_a_sensitive_column_is_withheld():
     assert set(ev.withheld_columns) == {"auth_code", "card_present", "merchant_id", "terminal_id", "store_location"}
     assert all(c not in r for r in ev.sample_rows for c in ev.withheld_columns)
 
-    sql = rules.classify(ev).fix_sql  # SELECTs the withheld columns by name
+    sql = rules.classify(ev).fix_sql
     result = json.loads(Tools(ev).call("verify_fix", {"sql": sql}))
     assert result["passed"] is True, result
 
@@ -123,7 +123,7 @@ def test_llm_path_fixes_a_fault_no_rule_covers_and_a_human_must_approve_it():
     ev = _evidence("epoch_timestamps")
     assert rules.classify(ev) is None
     assert any(v.kind == "type_mismatch" and v.column == "timestamp" for v in ev.violations)
-    assert [r["timestamp"] for r in ev.sample_rows][0] == rows[0]["timestamp"]  # the model can see the values
+    assert [r["timestamp"] for r in ev.sample_rows][0] == rows[0]["timestamp"]
 
     cols = ", ".join("strftime('%Y-%m-%dT%H:%M:%S', \"timestamp\", 'unixepoch') AS \"timestamp\""
                      if c == "timestamp" else f'"{c}"' for c in TRANSACTIONS_CONTRACT.column_names)
@@ -134,6 +134,6 @@ def test_llm_path_fixes_a_fault_no_rule_covers_and_a_human_must_approve_it():
     assert stats.used_llm and report.fix_sql == fix
 
     v = verify_fix(rows, report.fix_sql, TRANSACTIONS_CONTRACT)
-    assert v.passed and v.altered_columns == ["timestamp"]  # derived values: not a pure cast or rename
+    assert v.passed and v.altered_columns == ["timestamp"]
     d = decide(report, v)
     assert d.action == "require_approval" and "timestamp" in d.reason

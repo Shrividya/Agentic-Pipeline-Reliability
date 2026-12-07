@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
         xcom.parent.mkdir(parents=True, exist_ok=True)
         xcom.write_text(out)
     except OSError:
-        pass  # running outside a KPO pod
+        pass
     print(out)
     return 0
 

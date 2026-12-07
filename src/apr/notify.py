@@ -51,7 +51,7 @@ def send_slack(webhook_url: str, payload: dict, timeout: float = 5.0,
             body = resp.read().decode()
             if resp.status != 200 or body.strip() != "ok":
                 raise NotificationError(f"Slack returned {resp.status}: {body[:100]}")
-    except urllib.error.URLError as e:  # includes HTTPError
+    except urllib.error.URLError as e:
         raise NotificationError(f"Slack request failed: {e}") from e
 
 

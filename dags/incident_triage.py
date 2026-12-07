@@ -44,6 +44,9 @@ PodDefaults.SIDECAR_CONTAINER.security_context = k8s.V1SecurityContext(
 NAMESPACE = os.environ.get("APR_NAMESPACE", "apr-agents")
 IMAGE = os.environ.get("APR_AGENT_IMAGE", "apr-agent:dev")
 BACKEND = os.environ.get("APR_BACKEND", "offline")
+# How long a human has to approve a fix. Same setting as the `transactions` run's wait for triage, so the
+# approval does not stay open after the run waiting on it has already failed.
+TRIAGE_TIMEOUT = timedelta(hours=float(os.environ.get("APR_TRIAGE_TIMEOUT_HOURS", "4")))
 
 
 def _key() -> bytes:
@@ -104,7 +107,7 @@ def incident_triage():
         if cached and heal(rows, cached["report"].get("fix_sql"), TRANSACTIONS_CONTRACT) is None:
             cached = None
         reserved, over_budget = 0.0, False
-        if not cached:  # reserve worst-case spend BEFORE the pod starts; refuse if it would exceed the limit
+        if not cached:
             reserved = _max_incident_cost()
             over_budget = not _ledger().reserve(reserved)
             reserved = 0.0 if over_budget else reserved
@@ -130,8 +133,8 @@ def incident_triage():
                   k8s.V1EnvVar(name="APR_XCOM_PATH", value="/airflow/xcom/return.json")],
         secrets=[Secret("env", "ANTHROPIC_API_KEY", "apr-llm", "ANTHROPIC_API_KEY")] if BACKEND == "anthropic" else [],
         do_xcom_push=True,
-        pool="llm_agents",  # caps concurrent LLM pods
-        get_logs=False,  # logs hold redacted evidence only, but keep them out of Airflow anyway
+        pool="llm_agents",
+        get_logs=False,
         on_finish_action="delete_pod",
         automount_service_account_token=False,
         security_context=k8s.V1PodSecurityContext(
@@ -161,7 +164,7 @@ def incident_triage():
         verification = verify_fix(rows, report.fix_sql, TRANSACTIONS_CONTRACT)
         actual = float(stats.get("cost_usd", 0.0))
         if c["reserved"] or actual:
-            _ledger().settle(c["reserved"], actual)  # replace the reservation with the real cost
+            _ledger().settle(c["reserved"], actual)
         decision = decide(report, verification, budget_exceeded=c["over_budget"])
         from apr.observability import log_incident
 
@@ -206,6 +209,7 @@ def incident_triage():
     r = route(g)
     approve = ApprovalOperator(
         task_id="approve_fix",
+        execution_timeout=TRIAGE_TIMEOUT,
         subject="Approve agent-proposed fix for incident {{ ti.xcom_pull(task_ids='gate')['incident_id'] }}",
         body="Root cause: {{ ti.xcom_pull(task_ids='gate')['report']['root_cause'] }}\n\n"
              "SQL: {{ ti.xcom_pull(task_ids='gate')['report']['fix_sql'] }}",

@@ -20,7 +20,6 @@ def classify(ev: Evidence) -> AgentReport | None:
     missing = [c for k, c in kinds if k == "missing_column" and c]
     unexpected = [c for k, c in kinds if k == "unexpected_column" and c]
 
-    # Clean 1:1 column rename (schema drift)
     only_schema = all(k in ("missing_column", "unexpected_column") for k, _ in kinds)
     if missing and len(missing) == len(unexpected) and only_schema:
         mapping: dict[str, str] = {}
@@ -38,7 +37,6 @@ def classify(ev: Evidence) -> AgentReport | None:
                 notes="rules-first (no LLM)",
             )
 
-    # Trailing unit/currency text in a numeric column
     bad_types = [c for k, c in kinds if k == "type_mismatch" and c]
     if bad_types and all(k in ("type_mismatch",) for k, _ in kinds):
         ov = {}
@@ -54,7 +52,6 @@ def classify(ev: Evidence) -> AgentReport | None:
                 notes="rules-first (no LLM)",
             )
 
-    # Exact duplicate keys
     if kinds == {("duplicate_key", ev.contract.key)}:
         cols = ", ".join(f'"{c}"' for c in ev.contract.column_names)
         k = f'"{ev.contract.key}"'
@@ -66,4 +63,4 @@ def classify(ev: Evidence) -> AgentReport | None:
             confidence=0.85,
             notes="rules-first (no LLM)",
         )
-    return None  # ambiguous -> hand to the agent
+    return None

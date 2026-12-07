@@ -12,7 +12,7 @@ def _f(name: str, default: float) -> float:
 
 @dataclass(frozen=True)
 class AgentConfig:
-    backend: str = "offline"  # "offline" | "anthropic"
+    backend: str = "offline"
     model: str = "claude-haiku-5-5"
     rules_first: bool = True
     max_steps: int = 8

@@ -20,7 +20,7 @@ def _ledger(limit=1.0, day="20260101", store=None):
 def test_reservation_is_refused_when_it_would_exceed_the_limit():
     ledger, _ = _ledger(limit=0.5)
     assert ledger.reserve(0.2) and ledger.reserve(0.2)
-    assert not ledger.reserve(0.2)  # 0.4 reserved + 0.2 > 0.5
+    assert not ledger.reserve(0.2)
 
 
 def test_reservations_count_before_any_money_is_spent():
@@ -36,7 +36,7 @@ def test_settle_replaces_reservation_with_actual_cost():
     ledger.settle(reserved=0.2, actual=0.03)
     snap = ledger.snapshot()
     assert snap["reserved"] == 0 and snap["spent"] == 0.03
-    assert ledger.reserve(0.9)  # the unused 0.17 was freed
+    assert ledger.reserve(0.9)
 
 
 def test_new_day_starts_clean():
