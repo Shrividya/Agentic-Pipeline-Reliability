@@ -7,13 +7,12 @@ import hmac
 import re
 from collections import Counter
 
-from .contract import observed_columns, value_matches_type
+from .contract import EMAIL, normalize_value, observed_columns, value_matches_type
 from .schemas import Contract, Evidence, Row, Violation
 
 MAX_SAMPLE_ROWS = 50
 MAX_LOG_CHARS = 2_000
 
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 PHONE = re.compile(r"(?<!\d)\+?\d[\d\s().-]{8,}\d(?!\d)")
 CARD = re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")
 
@@ -23,7 +22,8 @@ class PiiLeak(Exception):
 
 
 def pseudonym(value: object, kind: str, key: bytes) -> str:
-    digest = hmac.new(key, str(value).encode(), hashlib.sha256).hexdigest()[:8]
+    text = str(normalize_value(value))
+    digest = hmac.new(key, text.encode(), hashlib.sha256).hexdigest()[:8]
     return f"<{kind}:{digest}>"
 
 
@@ -69,8 +69,8 @@ def select_sample(rows: list[Row], contract: Contract, violations: list[Violatio
         if not v.column:
             continue
         if v.kind == "duplicate_key":
-            counts = Counter(r.get(v.column) for r in rows)
-            hits = [i for i, r in enumerate(rows) if counts[r.get(v.column)] > 1]
+            counts = Counter(normalize_value(r.get(v.column)) for r in rows)
+            hits = [i for i, r in enumerate(rows) if counts[normalize_value(r.get(v.column))] > 1]
         elif v.kind == "null_spike":
             hits = [i for i, r in enumerate(rows) if r.get(v.column) is None]
         elif v.kind == "type_mismatch":

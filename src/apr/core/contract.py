@@ -2,9 +2,23 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 from .schemas import Contract, Row, Violation
+
+
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+
+
+def normalize_value(value: object) -> object:
+    """Canonical form for comparing values: emails are case-insensitive and ignore outer whitespace.
+
+    Shared by pseudonymization and the duplicate check so both agree on what "the same email" means.
+    """
+    if isinstance(value, str) and EMAIL.fullmatch(value.strip()):
+        return value.strip().lower()
+    return value
 
 
 def value_matches_type(value: object, typ: str) -> bool:
@@ -54,7 +68,7 @@ def check_batch(rows: list[Row], contract: Contract) -> list[Violation]:
             ))
 
     if contract.key in obs:
-        counts = Counter(r.get(contract.key) for r in rows)
+        counts = Counter(normalize_value(r.get(contract.key)) for r in rows)
         dups = sum(c - 1 for c in counts.values() if c > 1)
         if dups:
             out.append(Violation(kind="duplicate_key", column=contract.key, detail=f"{dups} duplicates"))

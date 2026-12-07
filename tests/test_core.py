@@ -155,3 +155,50 @@ def test_runaway_sql_is_stopped():
         run_select(rows, "SELECT zeroblob(100000000)")
     with pytest.raises(SqlError):
         run_select(rows, None)  # type: ignore[arg-type]
+
+
+def test_email_pseudonym_ignores_case_and_surrounding_whitespace():
+    from apr.core.evidence import pseudonym
+
+    key = b"k"
+    assert pseudonym("Jane@X.com", "email", key) == pseudonym(" jane@x.com ", "email", key)
+    assert pseudonym("Jane", "str", key) != pseudonym("jane", "str", key)  # non-emails stay case-sensitive
+
+
+def test_duplicate_check_treats_emails_differing_only_by_case_as_duplicates():
+    from apr.core.schemas import Contract
+
+    contract = Contract(name="t", key="email", columns=[{"name": "email", "type": "str", "pii": "direct"}])
+    rows = [{"email": "Jane@X.com"}, {"email": " jane@x.com "}, {"email": "bob@x.com"}]
+    viol = check_batch(rows, contract)
+    assert [(v.kind, v.detail) for v in viol] == [("duplicate_key", "1 duplicates")]
+
+
+def _email_keyed_rows(emails):
+    from apr.core.schemas import Contract
+
+    contract = Contract(name="t", key="email", columns=[
+        {"name": "email", "type": "str", "pii": "none"}, {"name": "n", "type": "int", "pii": "none"}])
+    return contract, [{"email": e, "n": i} for i, e in enumerate(emails)]
+
+
+def test_rules_dedupe_fix_collapses_emails_that_differ_only_by_case():
+    from apr.core.rules import classify
+    from apr.core.verify import verify_fix
+
+    contract, rows = _email_keyed_rows(["Jane@X.com", "jane@x.com", " JANE@x.com", "bob@x.com"])
+    ev = build_evidence("inc-1", rows, contract, check_batch(rows, contract), KEY)
+    report = classify(ev)
+    assert report is not None and "GROUP BY" in report.fix_sql
+    v = verify_fix(rows, report.fix_sql, contract)
+    assert v.passed and v.rows_out == 2
+
+
+def test_rules_dedupe_fix_keeps_non_email_keys_case_sensitive():
+    from apr.core.rules import classify
+    from apr.core.verify import verify_fix
+
+    contract, rows = _email_keyed_rows(["TX-a", "TX-A", "TX-a"])
+    ev = build_evidence("inc-1", rows, contract, check_batch(rows, contract), KEY)
+    v = verify_fix(rows, classify(ev).fix_sql, contract)
+    assert v.passed and v.rows_out == 2  # TX-a duplicate removed; TX-A is a different key

@@ -57,10 +57,12 @@ def classify(ev: Evidence) -> AgentReport | None:
     # Exact duplicate keys
     if kinds == {("duplicate_key", ev.contract.key)}:
         cols = ", ".join(f'"{c}"' for c in ev.contract.column_names)
+        k = f'"{ev.contract.key}"'
+        # Mirror contract.normalize_value: email-shaped keys compare case-insensitively, others stay exact.
+        group = f"CASE WHEN TRIM({k}) LIKE '%@%' THEN LOWER(TRIM({k})) ELSE {k} END"
         return AgentReport(
             root_cause="upstream replayed rows; duplicate primary keys",
-            fix_sql=(f'SELECT {cols} FROM batch WHERE rowid IN '
-                     f'(SELECT MIN(rowid) FROM batch GROUP BY "{ev.contract.key}")'),
+            fix_sql=f"SELECT {cols} FROM batch WHERE rowid IN (SELECT MIN(rowid) FROM batch GROUP BY {group})",
             confidence=0.85,
             notes="rules-first (no LLM)",
         )
